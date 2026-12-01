@@ -29,7 +29,7 @@ flowchart LR
     Models --> API["FastAPI<br/>/predict"]
 ```
 
-**Models compared:** Random Forest, Decision Tree, Gradient Boosting, Logistic Regression, AdaBoost. Each is tuned with `GridSearchCV` (3-fold) and the one with the best test score is saved. The model currently committed in `final_models/` is a Random Forest.
+**Models compared:** Random Forest, Decision Tree, Gradient Boosting, Logistic Regression, AdaBoost. Each is tuned with `GridSearchCV` (3-fold, `scoring="f1"`) against a held-out stratified validation split (20% of the training data, `random_state=42`). The best model is refitted on the full training split and evaluated on the untouched test split. The model currently committed in `final_models/` is a Random Forest (`n_estimators=256`, `scikit-learn==1.7.2`).
 
 ## Dataset
 
@@ -119,13 +119,11 @@ SKIP_S3_SYNC=1 python main.py
 
 ## Results
 
-Measured from a full end-to-end `python main.py` run on `Network_Data/phisingData.csv` (11,055 rows, random 80/20 train/test split via `DATA_INGESTION_TRAIN_TEST_SPLIT_RATIO=0.2`, `scikit-learn==1.7.2`):
+Measured from a full end-to-end `python main.py` run on `Network_Data/phisingData.csv` (11,055 rows, 80/20 train/test split via `DATA_INGESTION_TRAIN_TEST_SPLIT_RATIO=0.2`, `scikit-learn==1.7.2`), selecting the model on a stratified 20% validation split (`random_state=42`, `val_f1=0.9738`) and evaluating on the untouched 20% test split:
 
 | Split | Model | F1 | Precision | Recall |
 |---|---|---|---|---|
-| 20% test split | Random Forest (`n_estimators=128`) | 0.9688 | 0.9617 | 0.9760 |
-
-*(Note: model selection scores candidates on this same 20% test split, so test metrics are slightly optimistic; see Limitations below.)*
+| Untouched 20% test split | Random Forest (`n_estimators=256`) | 0.9776 | 0.9737 | 0.9816 |
 
 ### 3. Run the API
 
@@ -182,12 +180,12 @@ The tests cover the custom exception, the `NetworkModel` wrapper, the 31-column 
 
 ## Limitations and ideas
 
-- **Model selection uses the test set (and `r2_score`).** `evaluate_models` scores classifiers with `r2_score` on the same test split later used for reporting, so reported test metrics are slightly optimistic. A separate validation split and classification scoring metric would fix this.
+- **Outer train/test split is unseeded.** Model selection now uses a stratified validation split (`random_state=42`) and `f1` scoring so the test set is untouched, but `DataIngestion.split_data_as_train_test` does not set `random_state`, so the outer 80/20 split varies between runs.
 - **`batch_prediction.py` is an empty stub.** Batch inference is currently served only through the `/predict` route in `app.py`.
 - **No authentication** on `/train` or `/predict`, and CORS allows all origins. Fine for a demo, not for production.
 - **Pickle files** (`final_models/*.pkl`) were created with scikit-learn 1.7.2, which is pinned in `requirements.txt`. Only load pickles you trust.
 - **Data drift is informational.** The report is written to disk but does not stop the pipeline.
-- Ideas: add a validation split, proper model versioning, stricter value-range validation on `/predict`, and a feature extractor that builds the 30 features from a raw URL.
+- Ideas: seed `train_test_split` in `DataIngestion`, add proper model versioning, stricter value-range validation on `/predict`, and a feature extractor that builds the 30 features from a raw URL.
 
 ## Author
 
