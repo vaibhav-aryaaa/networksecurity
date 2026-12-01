@@ -31,6 +31,7 @@ def configure_mlflow_tracking() -> None:
         dagshub.init(repo_owner=repo_owner, repo_name=repo_name, mlflow=True)
     else:
         os.makedirs("mlruns", exist_ok=True)
+        os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")
         mlflow.set_tracking_uri("file:./mlruns")
 
 

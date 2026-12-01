@@ -105,6 +105,28 @@ This runs ingestion, validation, transformation and training, then writes `final
 
 `ModelTrainer.train_model` configures MLflow tracking via `configure_mlflow_tracking()`: if `DAGSHUB_USER_TOKEN` is set, it logs to DagsHub (using `DAGSHUB_REPO_OWNER` and `DAGSHUB_REPO_NAME`, defaulting to `vaibhavarya338` and `networksecurity`); otherwise it falls back to local `mlruns/`.
 
+### Run without MongoDB (or AWS / DagsHub)
+
+For local testing and demos, you can run the full pipeline without external services:
+
+- **MongoDB fallback:** if `MONGO_DB_URL` is unset, `DataIngestion` reads `Network_Data/phisingData.csv` directly and logs the local source.
+- **S3 sync skip:** `TrainingPipeline` skips both S3 sync steps when `SKIP_S3_SYNC=1` is set or when the `aws` CLI is not installed.
+- **MLflow fallback:** if `DAGSHUB_USER_TOKEN` is unset, `ModelTrainer` logs metrics and artifacts to local `mlruns/`.
+
+```bash
+SKIP_S3_SYNC=1 python main.py
+```
+
+## Results
+
+Measured from a full end-to-end `python main.py` run on `Network_Data/phisingData.csv` (11,055 rows, random 80/20 train/test split via `DATA_INGESTION_TRAIN_TEST_SPLIT_RATIO=0.2`, `scikit-learn==1.7.2`):
+
+| Split | Model | F1 | Precision | Recall |
+|---|---|---|---|---|
+| 20% test split | Random Forest (`n_estimators=128`) | 0.9688 | 0.9617 | 0.9760 |
+
+*(Note: model selection scores candidates on this same 20% test split, so test metrics are slightly optimistic; see Limitations below.)*
+
 ### 3. Run the API
 
 ```bash
