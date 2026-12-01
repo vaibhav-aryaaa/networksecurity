@@ -32,7 +32,7 @@ class DataValidation:
         
     def validate_number_of_columns(self,dataframe:pd.DataFrame)->bool:
         try:
-            number_of_columns=len(self._schema_config)
+            number_of_columns=len(self._schema_config["columns"])
             logging.info(f"required no of columns:{number_of_columns}")
             logging.info(f"Dataframe has columns:{len(dataframe.columns)}")
             if len(dataframe.columns)==number_of_columns:
@@ -85,7 +85,9 @@ class DataValidation:
             # create directory
             dir_path=os.path.dirname(drif_report_file_path)
             os.makedirs(dir_path,exist_ok=True)
-            write_yaml_file(file_path=drif_report_file_path,content=report)         
+            write_yaml_file(file_path=drif_report_file_path,content=report)
+            # True means no column drifted between the two datasets
+            return status
         except Exception as e:
             raise NetworkSecurityException(e,sys)
         
@@ -98,24 +100,28 @@ class DataValidation:
             train_dataframe=DataValidation.read_data(train_file_path)
             test_dataframe=DataValidation.read_data(test_file_path)
             
+            # collect every schema problem instead of stopping at the first one
+            error_message=""
+
             # validate number of columns
-            status=self.validate_number_of_columns(dataframe=train_dataframe)
-            if not status:
-                error_message=f"train dataframe does not contain all columns. \n"
-            status=self.validate_number_of_columns(dataframe=test_dataframe)
-            if not status:
-                error_message=f"test dataframe does not contain all columns. \n" 
-               
+            if not self.validate_number_of_columns(dataframe=train_dataframe):
+                error_message+="train dataframe does not contain all columns.\n"
+            if not self.validate_number_of_columns(dataframe=test_dataframe):
+                error_message+="test dataframe does not contain all columns.\n"
+
             # validate numerical columns exist in train and test
-            status = self.is_numerical_column_exist(dataframe=train_dataframe)
+            if not self.is_numerical_column_exist(dataframe=train_dataframe):
+                error_message+="Train dataframe does not contain all required numerical columns.\n"
+            if not self.is_numerical_column_exist(dataframe=test_dataframe):
+                error_message+="Test dataframe does not contain all required numerical columns.\n"
+
+            status=(error_message=="")
             if not status:
-                error_message += "Train dataframe does not contain all required numerical columns.\n"
-            status = self.is_numerical_column_exist(dataframe=test_dataframe)
-            if not status:
-                error_message += "Test dataframe does not contain all required numerical columns.\n"
-                
-            # Lets check datadrift
-            status=self.detect_dataset_drift(base_df=train_dataframe,current_df=test_dataframe)
+                logging.warning(f"Data validation problems found:\n{error_message}")
+
+            # Lets check datadrift (written to the drift report; it is informational and does not change `status`)
+            no_drift=self.detect_dataset_drift(base_df=train_dataframe,current_df=test_dataframe)
+            logging.info(f"Dataset drift check passed (no drift): {no_drift}")
             dir_path=os.path.dirname(self.data_validation_config.valid_train_file_path)
             os.makedirs(dir_path,exist_ok=True)
             

@@ -1,13 +1,23 @@
+"""Quick check that the MongoDB connection string in .env works.
+
+Usage: python test_mongodb.py
+"""
+import os
+
+import certifi
+from dotenv import load_dotenv
 from pymongo.mongo_client import MongoClient
 
-uri = "mongodb+srv://vaibhavaryaa:brutal338@cluster0.v0pmiun.mongodb.net/?appName=Cluster0"
+load_dotenv()
 
-# Create a new client and connect to the server
-client = MongoClient(uri)
+uri = os.getenv("MONGO_DB_URL")
+if not uri:
+    raise SystemExit("MONGO_DB_URL is not set. Copy .env.example to .env and fill it in.")
 
-# Send a ping to confirm a successful connection
+client = MongoClient(uri, tlsCAFile=certifi.where())
+
 try:
-    client.admin.command('ping')
+    client.admin.command("ping")
     print("Pinged your deployment. You successfully connected to MongoDB!")
 except Exception as e:
     print(e)

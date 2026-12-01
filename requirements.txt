@@ -4,7 +4,10 @@ numpy
 pymongo
 pymongo[srv]==3.11
 certifi
-scikit-learn
+scikit-learn==1.7.2
+scipy
+pyyaml
+jinja2
 dill
 pyaml
 mlflow
