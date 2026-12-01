@@ -21,8 +21,17 @@ from sklearn.ensemble import (
     RandomForestClassifier
 )
 
-import dagshub
-dagshub.init(repo_owner='vaibhavarya338', repo_name='networksecurity', mlflow=True)
+def configure_mlflow_tracking() -> None:
+    """Configure MLflow to use DagsHub when DAGSHUB_USER_TOKEN is set, else local mlruns/."""
+    if os.getenv("DAGSHUB_USER_TOKEN", "").strip():
+        import dagshub
+
+        repo_owner = os.getenv("DAGSHUB_REPO_OWNER", "vaibhavarya338")
+        repo_name = os.getenv("DAGSHUB_REPO_NAME", "networksecurity")
+        dagshub.init(repo_owner=repo_owner, repo_name=repo_name, mlflow=True)
+    else:
+        os.makedirs("mlruns", exist_ok=True)
+        mlflow.set_tracking_uri("file:./mlruns")
 
 
 class ModelTrainer:
@@ -108,6 +117,7 @@ class ModelTrainer:
         y_pred=y_test_pred
         )
 
+        configure_mlflow_tracking()
         mlflow.set_experiment("networksecurity")
 
         with mlflow.start_run(run_name="best_model_run"):

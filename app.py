@@ -2,18 +2,18 @@ import os
 import sys
 
 import pandas as pd
-from fastapi import FastAPI, File, Request, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from fastapi.templating import Jinja2Templates
 from starlette.responses import RedirectResponse
 from uvicorn import run as app_run
 
-from networksecurity.constant.training_pipeline import TARGET_COLUMN
+from networksecurity.constant.training_pipeline import SCHEMA_FILE_PATH, TARGET_COLUMN
 from networksecurity.exception.exception import NetworkSecurityException
 from networksecurity.logging.logger import logging
 from networksecurity.pipeline.training_pipeline import TrainingPipeline
-from networksecurity.utils.main_utils.utils import load_object
+from networksecurity.utils.main_utils.utils import load_object, read_yaml_file
 from networksecurity.utils.ml_utils.model.estimator import NetworkModel
 
 PREDICTION_OUTPUT_PATH = os.path.join("prediction_output", "output.csv")
@@ -47,12 +47,33 @@ async def train_route():
         raise NetworkSecurityException(e, sys)
 
 
+def _expected_feature_columns() -> list[str]:
+    schema = read_yaml_file(SCHEMA_FILE_PATH)
+    return [
+        next(iter(col.keys()))
+        for col in schema["columns"]
+        if next(iter(col.keys())) != TARGET_COLUMN
+    ]
+
+
 @app.post("/predict")
 async def predict_route(request: Request, file: UploadFile = File(...)):
     try:
-        df = pd.read_csv(file.file)
+        try:
+            df = pd.read_csv(file.file)
+        except (pd.errors.EmptyDataError, pd.errors.ParserError, UnicodeDecodeError) as e:
+            raise HTTPException(status_code=400, detail=f"Invalid CSV file: {e}")
+
         # The label column is not a model input, so ignore it if the upload has one.
         features = df.drop(columns=[TARGET_COLUMN], errors="ignore")
+        expected_cols = _expected_feature_columns()
+        missing_cols = [col for col in expected_cols if col not in features.columns]
+        if missing_cols:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Missing required feature columns: {', '.join(missing_cols)}",
+            )
+        features = features[expected_cols]
 
         preprocessor = load_object("final_models/preprocessor.pkl")
         final_model = load_object("final_models/model.pkl")
@@ -65,9 +86,11 @@ async def predict_route(request: Request, file: UploadFile = File(...)):
         df.to_csv(PREDICTION_OUTPUT_PATH)
         table_html = df.to_html(classes="table table-striped")
         return templates.TemplateResponse(
-            "table.html", {"request": request, "table": table_html}
+            request, "table.html", {"table": table_html}
         )
 
+    except HTTPException:
+        raise
     except Exception as e:
         raise NetworkSecurityException(e, sys)
 
