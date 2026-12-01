@@ -49,7 +49,7 @@ The label follows the convention of the public phishing-websites dataset: `-1` i
 ├── templates/table.html        # Prediction results page
 ├── networksecurity/
 │   ├── components/             # data_ingestion, data_validation, data_transformation, model_trainer
-│   ├── pipeline/               # training_pipeline, batch_prediction
+│   ├── pipeline/               # training_pipeline.py (batch_prediction.py is currently an empty stub)
 │   ├── entity/                 # config and artifact dataclasses
 │   ├── constant/               # pipeline constants (names, paths, split ratio)
 │   ├── utils/                  # file helpers, model evaluation, classification metrics
@@ -62,12 +62,12 @@ The label follows the convention of the public phishing-websites dataset: `-1` i
 
 ## Getting started
 
-**Prerequisites:** Python 3.11+, a MongoDB Atlas cluster (or any MongoDB instance), and optionally a DagsHub account for experiment tracking.
+**Prerequisites:** Python 3.11+, a MongoDB Atlas cluster (or any MongoDB instance) for data ingestion/training, a DagsHub account (currently required on import by `model_trainer.py`), and AWS CLI credentials if running `/train` S3 sync.
 
 ```bash
 git clone https://github.com/vaibhav-aryaaa/networksecurity.git
 cd networksecurity
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
@@ -77,10 +77,12 @@ Create your environment file and add your MongoDB connection string:
 ```bash
 cp .env.example .env
 # then edit .env and set MONGO_DB_URL
-python test_mongodb.py           # optional: confirms the connection works
+python test_mongodb.py           # requires MONGO_DB_URL in .env; confirms the connection works
 ```
 
 ### 1. Load the data into MongoDB
+
+*(Requires `MONGO_DB_URL` in `.env`.)*
 
 ```bash
 python push_data.py
@@ -90,15 +92,19 @@ This inserts the CSV into database `VAIBHAVAI`, collection `NetworkData` (names 
 
 ### 2. Train the model
 
+*(Requires `MONGO_DB_URL` in `.env` and DagsHub authentication.)*
+
 ```bash
 python main.py
 ```
 
 This runs ingestion, validation, transformation and training, then writes `final_models/preprocessor.pkl` and `final_models/model.pkl`. Run artifacts go to `Artifacts/<timestamp>/` and logs to `logs/`. Grid search over five model families can take several minutes.
 
-`model_trainer.py` calls `dagshub.init(...)` for MLflow tracking, which asks you to authenticate on first run (or set `DAGSHUB_USER_TOKEN`). To track to your own DagsHub project, change the `repo_owner` and `repo_name` there.
+`model_trainer.py` calls `dagshub.init(...)` at import time for MLflow tracking, which asks you to authenticate on first run unless `DAGSHUB_USER_TOKEN` is set. To track to your own DagsHub project, change `repo_owner` and `repo_name` in `networksecurity/components/model_trainer.py`.
 
 ### 3. Run the API
+
+*(Requires DagsHub authentication at startup because `app.py` imports `TrainingPipeline` -> `model_trainer.py`, which calls `dagshub.init(...)` on import. Export `DAGSHUB_USER_TOKEN` in your shell to avoid an interactive browser prompt; `app.py` does not load `.env` automatically.)*
 
 ```bash
 python app.py
@@ -108,10 +114,10 @@ The service starts on `http://localhost:8080` and `/` redirects to the interacti
 
 | Method | Route | What it does |
 |---|---|---|
-| GET | `/train` | Runs the full training pipeline, then syncs artifacts to S3 with the AWS CLI. |
-| POST | `/predict` | Takes a CSV upload, returns an HTML table with a `predicted column`, and saves it to `prediction_output/output.csv`. |
+| GET | `/train` | Runs the full training pipeline, then syncs artifacts to S3 with the AWS CLI (requires `MONGO_DB_URL`, DagsHub auth, and AWS CLI + credentials). |
+| POST | `/predict` | Takes a CSV upload, returns an HTML table with a `predicted column`, and saves it to `prediction_output/output.csv` (uses `final_models/*.pkl`; no DB or AWS credentials needed). |
 
-Try it with the sample file:
+Try it with the sample file (no DB or AWS credentials needed once the server is running):
 
 ```bash
 curl -X POST "http://localhost:8080/predict" -F "file=@valid_data/test.csv"
@@ -123,14 +129,14 @@ The CSV needs the 30 feature columns. A `Result` column is ignored if present.
 
 ```bash
 docker build -t networksecurity .
-docker run -p 8080:8080 --env-file .env networksecurity
+docker run -p 8080:8080 --env-file .env networksecurity   # requires .env (set DAGSHUB_USER_TOKEN at minimum; add MONGO_DB_URL and AWS_* for /train)
 ```
 
-The image copies `final_models/`, so `/predict` works without retraining. A `.dockerignore` keeps `.env`, logs and virtual environments out of the image.
+The image copies `final_models/`, so `/predict` works without retraining once the server starts. A `.dockerignore` keeps `.env`, logs and virtual environments out of the image.
 
 ## CI/CD
 
-`.github/workflows/main.yaml` runs on every push to `main`:
+`.github/workflows/main.yaml` runs on every push to `main` (except `README.md`-only changes, via `paths-ignore`):
 
 1. **Continuous Integration:** compiles the code and runs `pytest`.
 2. **Continuous Delivery:** builds the Docker image and pushes it to Amazon ECR.
@@ -140,19 +146,24 @@ Add these repository secrets before using it: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_A
 
 ## Tests
 
+`pytest` is not listed in `requirements.txt`, so install it once in your virtual environment before running the suite (no external credentials needed):
+
 ```bash
+pip install pytest
 python -m pytest tests -q
 ```
 
-The tests cover the custom exception, the model wrapper, and data validation (valid data passes, a missing column fails).
+The tests cover the custom exception, the `NetworkModel` wrapper, the 31-column dataset schema, and data validation (valid data passes, a missing column fails).
 
 ## Limitations and ideas
 
-- **Model selection uses the test set.** The best model is picked by its score on the same test split it is later reported on, so reported test metrics are slightly optimistic. A separate validation split would fix this.
+- **Model selection uses the test set (and `r2_score`).** `evaluate_models` scores classifiers with `r2_score` on the same test split later used for reporting, so reported test metrics are slightly optimistic. A separate validation split and classification scoring metric would fix this.
+- **DagsHub initialization at import time.** `model_trainer.py` calls `dagshub.init(...)` on module import, so starting `app.py` (even just for `/predict`) currently requires DagsHub authentication.
+- **`batch_prediction.py` is an empty stub.** Batch inference is currently served only through the `/predict` route in `app.py`.
 - **No authentication** on `/train` or `/predict`, and CORS allows all origins. Fine for a demo, not for production.
 - **Pickle files** (`final_models/*.pkl`) were created with scikit-learn 1.7.2, which is pinned in `requirements.txt`. Only load pickles you trust.
 - **Data drift is informational.** The report is written to disk but does not stop the pipeline.
-- Ideas: add a validation split, proper model versioning, input validation on `/predict`, and a feature extractor that builds the 30 features from a raw URL.
+- Ideas: defer `dagshub.init(...)` until training runs, add a validation split, proper model versioning, input validation on `/predict`, and a feature extractor that builds the 30 features from a raw URL.
 
 ## Author
 
