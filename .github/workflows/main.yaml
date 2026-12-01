@@ -6,6 +6,7 @@ on:
       - main
     paths-ignore:
       - 'README.md'
+  workflow_dispatch:
 
 permissions:
   id-token: write
@@ -36,6 +37,7 @@ jobs:
   build-and-push-ecr-image:
     name: Continuous Delivery
     needs: integration
+    if: vars.ENABLE_AWS_DEPLOY == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code

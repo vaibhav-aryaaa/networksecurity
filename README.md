@@ -162,10 +162,10 @@ The image copies `final_models/`, so `/predict` works without retraining or exte
 `.github/workflows/main.yaml` runs on every push to `main` (except `README.md`-only changes, via `paths-ignore`):
 
 1. **Continuous Integration:** compiles the code and runs `pytest`.
-2. **Continuous Delivery:** builds the Docker image and pushes it to Amazon ECR.
-3. **Continuous Deployment:** pulls the image on a **self-hosted runner** and starts the container on port 8080.
+2. **Continuous Delivery:** builds the Docker image and pushes it to Amazon ECR (only runs when repository variable `ENABLE_AWS_DEPLOY` is `'true'`).
+3. **Continuous Deployment:** pulls the image on a **self-hosted runner** and starts the container on port 8080 (runs after Continuous Delivery).
 
-Add these repository secrets before using it: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `ECR_REPOSITORY_NAME`, `AWS_ECR_LOGIN_URI`. The S3 bucket used for artifacts is set by `TRAINING_BUCKET_NAME` in the constants file.
+Add repository variable `ENABLE_AWS_DEPLOY=true` and these repository secrets before enabling deployment: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `ECR_REPOSITORY_NAME`, `AWS_ECR_LOGIN_URI`. The S3 bucket used for artifacts is set by `TRAINING_BUCKET_NAME` in the constants file.
 
 ## Tests
 
