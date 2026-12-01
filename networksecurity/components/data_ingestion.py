@@ -26,25 +26,33 @@ class DataIngestion:
             raise NetworkSecurityException(e,sys)
     
     def export_collection_as_dataframe(self):
-        """
-        read data from mongoBD
-        """
+        """Read dataset from MongoDB if MONGO_DB_URL is set, else from local CSV."""
         try:
-            database_name=self.data_ingestion_config.database_name
-            collection_name=self.data_ingestion_config.collection_name
-            self.mongo_client=pymongo.MongoClient(MONGO_DB_URL)
-            collection=self.mongo_client[database_name][collection_name]
-            
-            df=pd.DataFrame(list(collection.find()))
-            if "_id" in df.columns.to_list():
-                df=df.drop(columns=["_id"],axis=1)
-                
-            df.replace({"na":np.nan},inplace=True)
+            mongo_url = os.getenv("MONGO_DB_URL", "").strip()
+            if mongo_url:
+                database_name = self.data_ingestion_config.database_name
+                collection_name = self.data_ingestion_config.collection_name
+                self.mongo_client = pymongo.MongoClient(mongo_url)
+                collection = self.mongo_client[database_name][collection_name]
+
+                df = pd.DataFrame(list(collection.find()))
+                if "_id" in df.columns.to_list():
+                    df = df.drop(columns=["_id"])
+                logging.info(
+                    f"Loaded {len(df)} rows from MongoDB ({database_name}.{collection_name})"
+                )
+            else:
+                local_csv_path = os.path.join("Network_Data", "phisingData.csv")
+                df = pd.read_csv(local_csv_path)
+                logging.info(
+                    f"MONGO_DB_URL is unset; loaded {len(df)} rows from local CSV ({local_csv_path})"
+                )
+
+            df.replace({"na": np.nan}, inplace=True)
             return df
-        
+
         except Exception as e:
-            raise NetworkSecurityException
-        
+            raise NetworkSecurityException(e, sys)
     def export_data_into_feature_store(self,dataframe:pd.DataFrame):
         try:
             feature_store_file_path=self.data_ingestion_config.feature_store_file_path
@@ -54,8 +62,7 @@ class DataIngestion:
             dataframe.to_csv(feature_store_file_path,index=False,header=True)
             return dataframe
         except Exception as e:
-            raise NetworkSecurityException
-    
+            raise NetworkSecurityException(e,sys)
     def split_data_as_train_test(self,dataframe:pd.DataFrame):
         try:
             train_set,test_set=train_test_split(
@@ -95,4 +102,4 @@ class DataIngestion:
             
             
         except Exception as e:
-            raise NetworkSecurityException  
+            raise NetworkSecurityException(e,sys)

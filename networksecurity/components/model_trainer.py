@@ -1,5 +1,5 @@
 import os,sys
-import mlflow,joblib
+import mlflow
 from networksecurity.exception.exception import NetworkSecurityException
 from networksecurity.logging.logger import logging
 
@@ -8,12 +8,11 @@ from networksecurity.entity.config_entity import ModelTrainerConfig
 
 from networksecurity.utils.ml_utils.model.estimator import NetworkModel
 from networksecurity.utils.main_utils.utils import save_object,load_object,load_numpy_array_data,evaluate_models
-from networksecurity.utils.ml_utils.metric.classification_metric import get_classfication_score
+from networksecurity.utils.ml_utils.metric.classification_metric import get_classification_score
 
 
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import r2_score
-from sklearn.neighbors import KNeighborsClassifier
+from sklearn.model_selection import train_test_split
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.ensemble import (
     AdaBoostClassifier,
@@ -21,8 +20,18 @@ from sklearn.ensemble import (
     RandomForestClassifier
 )
 
-import dagshub
-dagshub.init(repo_owner='vaibhavarya338', repo_name='networksecurity', mlflow=True)
+def configure_mlflow_tracking() -> None:
+    """Configure MLflow to use DagsHub when DAGSHUB_USER_TOKEN is set, else local mlruns/."""
+    if os.getenv("DAGSHUB_USER_TOKEN", "").strip():
+        import dagshub
+
+        repo_owner = os.getenv("DAGSHUB_REPO_OWNER", "vaibhavarya338")
+        repo_name = os.getenv("DAGSHUB_REPO_NAME", "networksecurity")
+        dagshub.init(repo_owner=repo_owner, repo_name=repo_name, mlflow=True)
+    else:
+        os.makedirs("mlruns", exist_ok=True)
+        os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")
+        mlflow.set_tracking_uri("file:./mlruns")
 
 
 class ModelTrainer:
@@ -33,26 +42,6 @@ class ModelTrainer:
             
         except Exception as e:
             raise NetworkSecurityException(e,sys)
-        
-    def track_mlflow(self, best_model, classification_train_metric):
-        metrics_dict = vars(classification_train_metric)
-
-        with mlflow.start_run():
-
-            for metric_name, metric_value in metrics_dict.items():
-                if metric_value is None:
-                    continue
-                try:
-                    mlflow.log_metric(metric_name, float(metric_value))
-                except (TypeError, ValueError):
-                    continue
-
-            os.makedirs("artifacts", exist_ok=True)
-            model_path = os.path.join("artifacts", "best_model.pkl")
-            joblib.dump(best_model, model_path)
-
-            mlflow.log_artifact(model_path, artifact_path="model")
-            
         
     def train_model(self,x_train,y_train,x_test,y_test):
         models={
@@ -89,29 +78,49 @@ class ModelTrainer:
             }
             
         }
-        model_report:dict=evaluate_models(x_train=x_train,y_train=y_train,x_test=x_test,y_test=y_test,models=models,param=params)
-        
-        # to get the best model score from dict
-        best_model_score=max(sorted(model_report.values()))
-        best_model_name=list(model_report.keys())[
-            list(model_report.values()).index(best_model_score)
-        ]
-        best_model=models[best_model_name]
-        y_train_pred=best_model.predict(x_train)
-        
-        classification_train_metric=get_classfication_score(y_true=y_train,y_pred=y_train_pred)
-        
-        # Track the experiments with MLFlow
-        y_test_pred = best_model.predict(x_test)
-        classification_test_metric = get_classfication_score(
-        y_true=y_test,
-        y_pred=y_test_pred
+        x_tr, x_val, y_tr, y_val = train_test_split(
+            x_train,
+            y_train,
+            test_size=0.2,
+            stratify=y_train,
+            random_state=42,
+        )
+        model_report: dict = evaluate_models(
+            x_train=x_tr,
+            y_train=y_tr,
+            x_val=x_val,
+            y_val=y_val,
+            models=models,
+            param=params,
         )
 
+        # Pick the best model by validation F1, then refit on all training data.
+        best_model_score = max(model_report.values())
+        best_model_name = max(model_report, key=model_report.get)
+        best_model = models[best_model_name]
+        best_model.fit(x_train, y_train)
+        logging.info(
+            f"Selected {best_model_name} with validation F1={best_model_score:.4f}"
+        )
+
+        y_train_pred = best_model.predict(x_train)
+        classification_train_metric = get_classification_score(
+            y_true=y_train, y_pred=y_train_pred
+        )
+
+        # Evaluate on the untouched test split
+        y_test_pred = best_model.predict(x_test)
+        classification_test_metric = get_classification_score(
+            y_true=y_test,
+            y_pred=y_test_pred,
+        )
+
+        configure_mlflow_tracking()
         mlflow.set_experiment("networksecurity")
 
         with mlflow.start_run(run_name="best_model_run"):
 
+            mlflow.log_metric("val_f1", best_model_score)
             mlflow.log_metric("train_f1", classification_train_metric.f1_score)
             mlflow.log_metric("train_precision", classification_train_metric.precision_score)
             mlflow.log_metric("train_recall", classification_train_metric.recall_score)
@@ -124,16 +133,16 @@ class ModelTrainer:
                 file_path=self.data_transformation_artifact.transformed_object_file_path
             )
 
-        model_dir_path = os.path.dirname(self.model_train_config.trained_model_file_path)
-        os.makedirs(model_dir_path, exist_ok=True)
+            model_dir_path = os.path.dirname(self.model_train_config.trained_model_file_path)
+            os.makedirs(model_dir_path, exist_ok=True)
 
-        Network_Model = NetworkModel(preprocessor=preprocessor, model=best_model)
-        save_object(self.model_train_config.trained_model_file_path, obj=Network_Model)
-        mlflow.log_artifact(self.model_train_config.trained_model_file_path, artifact_path="wrapped_model")
+            Network_Model = NetworkModel(preprocessor=preprocessor, model=best_model)
+            save_object(self.model_train_config.trained_model_file_path, obj=Network_Model)
+            mlflow.log_artifact(self.model_train_config.trained_model_file_path, artifact_path="wrapped_model")
 
-        os.makedirs("final_models", exist_ok=True)
-        save_object("final_models/model.pkl", best_model)
-        mlflow.log_artifact("final_models/model.pkl", artifact_path="raw_model")
+            os.makedirs("final_models", exist_ok=True)
+            save_object("final_models/model.pkl", best_model)
+            mlflow.log_artifact("final_models/model.pkl", artifact_path="raw_model")
         
         # Model Trainer Artifact
         model_trainer_artifact=ModelTrainerArtifact(trained_model_file_path=self.model_train_config.trained_model_file_path,

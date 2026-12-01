@@ -1,4 +1,4 @@
-import os,sys
+import os,shutil,sys
 from networksecurity.components.data_ingestion import DataIngestion
 from networksecurity.components.data_validation import DataValidation
 from networksecurity.components.data_transformation import DataTransformation
@@ -75,9 +75,20 @@ class TrainingPipeline:
         except Exception as e:
             raise NetworkSecurityException(e,sys)
     
+    def _should_skip_s3_sync(self) -> str | None:
+        if os.getenv("SKIP_S3_SYNC", "").strip().lower() in {"1", "true", "yes"}:
+            return "SKIP_S3_SYNC is set"
+        if shutil.which("aws") is None:
+            return "aws CLI is not installed"
+        return None
+
     # local artifact is going to s3 bucket
     def sync_artifact_dir_to_s3(self):
         try:
+            reason = self._should_skip_s3_sync()
+            if reason:
+                logging.info(f"Skipping artifact S3 sync ({reason}).")
+                return
             aws_bucket_url=f"s3://{TRAINING_BUCKET_NAME}/artifact/{self.training_pipeline_config.timestamp}"
             self.s3_sync.sync_folder_to_s3(folder=self.training_pipeline_config.artifact_dir,aws_bucket_url=aws_bucket_url)
         except Exception as e:
@@ -85,6 +96,10 @@ class TrainingPipeline:
     # local final model is going to s3 bucket
     def sync_saved_model_dir_to_s3(self):
         try:
+            reason = self._should_skip_s3_sync()
+            if reason:
+                logging.info(f"Skipping final model S3 sync ({reason}).")
+                return
             aws_bucket_url=f"s3://{TRAINING_BUCKET_NAME}/artifact/{self.training_pipeline_config.timestamp}"
             self.s3_sync.sync_folder_to_s3(folder=self.training_pipeline_config.model_dir,aws_bucket_url=aws_bucket_url)
         except Exception as e:

@@ -6,6 +6,7 @@ on:
       - main
     paths-ignore:
       - 'README.md'
+  workflow_dispatch:
 
 permissions:
   id-token: write
@@ -19,15 +20,24 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v3
 
-      - name: Lint code
-        run: echo "Linting repository"
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install test dependencies
+        run: pip install numpy pandas scipy scikit-learn==1.7.2 pyyaml dill fastapi httpx jinja2 python-multipart mlflow pytest
+
+      - name: Check that all modules compile
+        run: python -m compileall -q networksecurity app.py main.py push_data.py
 
       - name: Run unit tests
-        run: echo "Running unit tests"
+        run: python -m pytest tests -q
 
   build-and-push-ecr-image:
     name: Continuous Delivery
     needs: integration
+    if: vars.ENABLE_AWS_DEPLOY == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
