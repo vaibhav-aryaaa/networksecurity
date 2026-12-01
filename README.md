@@ -52,7 +52,7 @@ The label follows the convention of the public phishing-websites dataset: `-1` i
 ├── templates/table.html        # Prediction results page
 ├── networksecurity/
 │   ├── components/             # data_ingestion, data_validation, data_transformation, model_trainer
-│   ├── pipeline/               # training_pipeline.py (batch_prediction.py is currently an empty stub)
+│   ├── pipeline/               # training_pipeline.py, batch_prediction.py
 │   ├── entity/                 # config and artifact dataclasses
 │   ├── constant/               # pipeline constants (names, paths, split ratio)
 │   ├── utils/                  # file helpers, model evaluation, classification metrics
@@ -181,11 +181,10 @@ The tests cover the custom exception, the `NetworkModel` wrapper, the 31-column 
 ## Limitations and ideas
 
 - **Outer train/test split is unseeded.** Model selection now uses a stratified validation split (`random_state=42`) and `f1` scoring so the test set is untouched, but `DataIngestion.split_data_as_train_test` does not set `random_state`, so the outer 80/20 split varies between runs.
-- **`batch_prediction.py` is an empty stub.** Batch inference is currently served only through the `/predict` route in `app.py`.
 - **No authentication** on `/train` or `/predict`, and CORS allows all origins. Fine for a demo, not for production.
-- **Pickle files** (`final_models/*.pkl`) were created with scikit-learn 1.7.2, which is pinned in `requirements.txt`. Only load pickles you trust.
+- **Pickle files** (`final_models/*.pkl`, ~21 MB) were created with scikit-learn 1.7.2, which is pinned in `requirements.txt`. Only load pickles you trust. Moving them to Git LFS or a GitHub Release is a clean future option.
 - **Data drift is informational.** The report is written to disk but does not stop the pipeline.
-- Ideas: seed `train_test_split` in `DataIngestion`, add proper model versioning, stricter value-range validation on `/predict`, and a feature extractor that builds the 30 features from a raw URL.
+- Ideas: seed `train_test_split` in `DataIngestion`, move `final_models/*.pkl` to Git LFS or a GitHub Release, add proper model versioning, stricter value-range validation on `/predict`, and a feature extractor that builds the 30 features from a raw URL.
 
 ## Author
 

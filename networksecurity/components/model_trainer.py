@@ -1,5 +1,5 @@
 import os,sys
-import mlflow,joblib
+import mlflow
 from networksecurity.exception.exception import NetworkSecurityException
 from networksecurity.logging.logger import logging
 
@@ -8,7 +8,7 @@ from networksecurity.entity.config_entity import ModelTrainerConfig
 
 from networksecurity.utils.ml_utils.model.estimator import NetworkModel
 from networksecurity.utils.main_utils.utils import save_object,load_object,load_numpy_array_data,evaluate_models
-from networksecurity.utils.ml_utils.metric.classification_metric import get_classfication_score
+from networksecurity.utils.ml_utils.metric.classification_metric import get_classification_score
 
 
 from sklearn.linear_model import LogisticRegression
@@ -42,26 +42,6 @@ class ModelTrainer:
             
         except Exception as e:
             raise NetworkSecurityException(e,sys)
-        
-    def track_mlflow(self, best_model, classification_train_metric):
-        metrics_dict = vars(classification_train_metric)
-
-        with mlflow.start_run():
-
-            for metric_name, metric_value in metrics_dict.items():
-                if metric_value is None:
-                    continue
-                try:
-                    mlflow.log_metric(metric_name, float(metric_value))
-                except (TypeError, ValueError):
-                    continue
-
-            os.makedirs("artifacts", exist_ok=True)
-            model_path = os.path.join("artifacts", "best_model.pkl")
-            joblib.dump(best_model, model_path)
-
-            mlflow.log_artifact(model_path, artifact_path="model")
-            
         
     def train_model(self,x_train,y_train,x_test,y_test):
         models={
@@ -124,13 +104,13 @@ class ModelTrainer:
         )
 
         y_train_pred = best_model.predict(x_train)
-        classification_train_metric = get_classfication_score(
+        classification_train_metric = get_classification_score(
             y_true=y_train, y_pred=y_train_pred
         )
 
         # Evaluate on the untouched test split
         y_test_pred = best_model.predict(x_test)
-        classification_test_metric = get_classfication_score(
+        classification_test_metric = get_classification_score(
             y_true=y_test,
             y_pred=y_test_pred,
         )

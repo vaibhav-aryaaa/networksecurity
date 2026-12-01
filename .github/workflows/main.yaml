@@ -25,7 +25,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install test dependencies
-        run: pip install numpy pandas scipy scikit-learn pyyaml dill pytest
+        run: pip install numpy pandas scipy scikit-learn==1.7.2 pyyaml dill fastapi httpx jinja2 python-multipart mlflow pytest
 
       - name: Check that all modules compile
         run: python -m compileall -q networksecurity app.py main.py push_data.py

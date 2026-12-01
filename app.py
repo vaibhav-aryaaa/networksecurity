@@ -9,12 +9,10 @@ from fastapi.templating import Jinja2Templates
 from starlette.responses import RedirectResponse
 from uvicorn import run as app_run
 
-from networksecurity.constant.training_pipeline import SCHEMA_FILE_PATH, TARGET_COLUMN
 from networksecurity.exception.exception import NetworkSecurityException
 from networksecurity.logging.logger import logging
+from networksecurity.pipeline.batch_prediction import predict_dataframe
 from networksecurity.pipeline.training_pipeline import TrainingPipeline
-from networksecurity.utils.main_utils.utils import load_object, read_yaml_file
-from networksecurity.utils.ml_utils.model.estimator import NetworkModel
 
 PREDICTION_OUTPUT_PATH = os.path.join("prediction_output", "output.csv")
 
@@ -47,15 +45,6 @@ async def train_route():
         raise NetworkSecurityException(e, sys)
 
 
-def _expected_feature_columns() -> list[str]:
-    schema = read_yaml_file(SCHEMA_FILE_PATH)
-    return [
-        next(iter(col.keys()))
-        for col in schema["columns"]
-        if next(iter(col.keys())) != TARGET_COLUMN
-    ]
-
-
 @app.post("/predict")
 async def predict_route(request: Request, file: UploadFile = File(...)):
     try:
@@ -64,22 +53,11 @@ async def predict_route(request: Request, file: UploadFile = File(...)):
         except (pd.errors.EmptyDataError, pd.errors.ParserError, UnicodeDecodeError) as e:
             raise HTTPException(status_code=400, detail=f"Invalid CSV file: {e}")
 
-        # The label column is not a model input, so ignore it if the upload has one.
-        features = df.drop(columns=[TARGET_COLUMN], errors="ignore")
-        expected_cols = _expected_feature_columns()
-        missing_cols = [col for col in expected_cols if col not in features.columns]
-        if missing_cols:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Missing required feature columns: {', '.join(missing_cols)}",
-            )
-        features = features[expected_cols]
+        try:
+            df = predict_dataframe(df)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
 
-        preprocessor = load_object("final_models/preprocessor.pkl")
-        final_model = load_object("final_models/model.pkl")
-        network_model = NetworkModel(preprocessor=preprocessor, model=final_model)
-
-        df["predicted column"] = network_model.predict(features)
         logging.info(f"Predicted {len(df)} rows")
 
         os.makedirs(os.path.dirname(PREDICTION_OUTPUT_PATH), exist_ok=True)
